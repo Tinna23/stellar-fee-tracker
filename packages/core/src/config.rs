@@ -8,6 +8,7 @@ pub struct Config {
     pub horizon_url: String,
     pub poll_interval_seconds: u64,
     pub api_port: u16,
+    pub allowed_origins: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -66,11 +67,22 @@ impl Config {
             .and_then(|v| v.parse::<u16>().ok())
             .unwrap_or(8080);
 
+        // -------- Allowed Origins --------
+        // Comma-separated list of origins the browser may call from.
+        // Defaults to localhost:3000 only — never permissive.
+        let allowed_origins = env::var("ALLOWED_ORIGINS")
+            .unwrap_or_else(|_| "http://localhost:3000".to_string())
+            .split(',')
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+
         Ok(Self {
             stellar_network,
             horizon_url,
             poll_interval_seconds,
             api_port,
+            allowed_origins,
         })
     }
 }
@@ -152,5 +164,44 @@ mod tests {
         unsafe { env::remove_var("API_PORT"); }
         let config = Config::from_sources(&cli).unwrap();
         assert_eq!(config.api_port, 8080);
+    }
+
+    #[test]
+    fn allowed_origins_defaults_to_localhost_3000() {
+        let cli = make_cli("testnet", None);
+        unsafe { env::remove_var("ALLOWED_ORIGINS"); }
+        let config = Config::from_sources(&cli).unwrap();
+        assert_eq!(config.allowed_origins, vec!["http://localhost:3000"]);
+    }
+
+    #[test]
+    fn allowed_origins_parses_comma_separated_list() {
+        let cli = make_cli("testnet", None);
+        unsafe {
+            env::set_var(
+                "ALLOWED_ORIGINS",
+                "http://localhost:3000,https://app.example.com",
+            );
+        }
+        let config = Config::from_sources(&cli).unwrap();
+        assert_eq!(
+            config.allowed_origins,
+            vec!["http://localhost:3000", "https://app.example.com"]
+        );
+        unsafe { env::remove_var("ALLOWED_ORIGINS"); }
+    }
+
+    #[test]
+    fn allowed_origins_trims_whitespace() {
+        let cli = make_cli("testnet", None);
+        unsafe {
+            env::set_var("ALLOWED_ORIGINS", "http://localhost:3000 , https://app.example.com ");
+        }
+        let config = Config::from_sources(&cli).unwrap();
+        assert_eq!(
+            config.allowed_origins,
+            vec!["http://localhost:3000", "https://app.example.com"]
+        );
+        unsafe { env::remove_var("ALLOWED_ORIGINS"); }
     }
 }
